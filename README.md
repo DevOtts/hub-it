@@ -11,6 +11,8 @@ Plugin do Claude Code que mantém um hub pessoal em dia. Enquanto você trabalha
 - Ao fim de cada resposta: triagem solta, sem atrasar a sessão. Haiku; Sonnet em falas longas ou em terceira pessoa.
 - No `conclude`: entrega a fila e os avisos abertos, para conferir antes de sair. Não bloqueia a saída.
 - Projetos do app do Claude: lê só a palavra da pessoa. Notas do coordenador e de outros tópicos não contam.
+- Pedido de trabalho não some quando a sessão só anota: `anotado` guarda o que falta fazer, e o hub mostra até alguém rodar `feito`.
+- Se o hub tiver `hub/cartoes.mjs`, pede uma comparação dos cartões com o projeto quando guarda uma decisão e quando a sessão fecha.
 - Codex do terminal: `scripts/hub-it-codex.sh` faz o mesmo.
 - `"sem_valores": true` no projeto: todo número vira "[número]" antes de ser guardado.
 - Projetos do mesmo `bloco` dividem as decisões da semana.
