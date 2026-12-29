@@ -1,0 +1,5 @@
+{
+  "name": "hub-it",
+  "owner": { "name": "DevOtts", "url": "https://github.com/DevOtts" },
+  "plugins": [{ "name": "hub-it", "source": "./", "description": "Mantém um hub pessoal em dia a partir das sessões do Claude Code." }]
+}

@@ -1,0 +1,3 @@
+// O que nunca sai da nuvem: fala com cara de senha, chave ou documento não é gravada; valor em dinheiro vira "[valor]".
+export const SEGREDO = /\b(sk-[\w-]{16,}|gh[pousr]_\w{20,}|github_pat_\w+|AKIA[A-Z0-9]{16}|AIza[\w-]{30,}|eyJ[\w-]{15,}\.[\w-]{10,}|xox[abprs]-[\w-]{10,})|-{5}BEGIN|:\/\/[^\s\/:@]+:[^\s\/@]+@|\b\d{3}\.\d{3}\.\d{3}-\d{2}\b|\b(?:\d{4}[ -]?){3}\d{4}\b|\b(senha|password|token|secret|api[ _-]?key)\s*[:=]\s*\S+/i;
+export const semDinheiro = t => String(t).replace(/(?:R\$|US\$|€|£|\$)\s*\d[\d.,]*(?:\s*(?:mil|milh[ãa]o|milh[õo]es|k|m)\b)?/gi, "[valor]").replace(/\b\d[\d.,]*\s*(?:mil\s+|milh[õo]es\s+de\s+)?(?:reais|d[óo]lares|euros)\b/gi, "[valor]");
