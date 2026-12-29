@@ -23,7 +23,7 @@ Plugin do Claude Code que mantém um hub pessoal em dia. Enquanto você trabalha
 3. Codex (opcional): em `~/.codex/hooks.json`, um grupo por evento chamando `scripts/hub-it-codex.sh` com `inicio` (SessionStart), `pergunta` (UserPromptSubmit), `fim` (Stop) e `sai` (SessionEnd, até 3 s). Depois, aprovar em `/hooks`.
 
 ## Nuvem
-Na nuvem não há hub. Ao fim de cada resposta, o plugin grava as falas num repositório **privado** seu; o computador do hub busca com `bash scripts/hub-it.sh puxa` (agende, por exemplo, a cada 15 minutos) e faz a mesma triagem.
+Na nuvem não há hub. O plugin guarda cada fala quando ela chega e, ao fim da resposta, grava tudo num repositório **privado** seu. Não depende do arquivo da conversa, que nem toda sessão na nuvem tem; o computador do hub busca com `bash scripts/hub-it.sh puxa` (agende, por exemplo, a cada 15 minutos) e faz a mesma triagem.
 
 1. Crie o repositório privado com uma pasta `sessoes/` e um `hub-it.json`: `{"projetos":{"nome-no-hub":["Dono/repositorio"]}}`.
 2. Ligue o plugin na sua conta, em claude.ai/customize/plugins.
@@ -32,7 +32,7 @@ Na nuvem não há hub. Ao fim de cada resposta, o plugin grava as falas num repo
 Ele só grava se o repositório de dados estiver ligado à sessão e for privado, e se todos os outros repositórios dela estiverem na lista e forem do mesmo projeto. Fala com cara de senha ou chave não é gravada; valor em dinheiro vira "[valor]". O filtro pega os formatos comuns, não todos.
 
 ## Onde olhar
-Fila: `registro/<projeto>.jsonl` no hub. Erros: `~/Library/Logs/hub-it.log` (nuvem: `~/.hub-it/hub-it.log`). Testes, com um hub configurado: `node --test testes/*.mjs`.
+Fila: `registro/<projeto>.jsonl` no hub. Registro do que rodou e por que algo não foi guardado, sem o que foi dito: `~/Library/Logs/hub-it.log` (nuvem: `~/.hub-it/hub-it.log`). Testes, com um hub configurado: `node --test testes/*.mjs`.
 
 ---
 _Authored by [DevOtts](https://github.com/DevOtts)._

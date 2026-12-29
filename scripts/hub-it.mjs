@@ -66,7 +66,7 @@ async function compara(e, p, T, tempo) {
 
 // ---------- ler a conversa ----------
 const limpaT = t => String(t || "").replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "").trim(), texto = c => typeof c === "string" ? c : (c || []).filter(b => b?.type === "text").map(b => b.text).join("\n");
-const gente = t => t && !/^(<(?!pasted)|\[Request|\[SYSTEM|Another Claude session|This session is being|Caveat:)/.test(t);
+export const gente = t => t && !/^(<(?!pasted)|\[Request|\[SYSTEM|Another Claude session|This session is being|Caveat:)/.test(t);
 // Projetos do app: a fala dele chega dentro de <wake> ou é copiada pelo servidor em <cited author="user">. O resto (nota do coordenador, mensagens de contexto) é de outro Claude.
 const semHtml = s => s.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
 export function deProjeto(t) {
@@ -131,11 +131,13 @@ export async function triagem(e) {
   for (const t of novas.slice(-6)) {
     if (SEGREDO.test(t.fala)) { console.error(new Date().toISOString(), p, "fala com cara de senha: não analisada"); continue; }
     let r; try { r = await pergunta(t); } catch (x) { console.error(new Date().toISOString(), p, "triagem falhou:", x.message); ok = false; continue; }
-    if (r.autor !== "dono" || !r.registrar) continue; const dele = so(t.fala), ja = new Set(le(arq(p)).filter(y => y.ev === "achado").map(y => y.id));
+    const conta = (m, n = "") => console.error(new Date().toISOString(), p, "triagem", String(t.uuid).slice(-6) + ":", m, n); // só o motivo, nunca a fala
+    if (r.autor !== "dono" || !r.registrar) { conta(r.autor !== "dono" ? "descartada, não é palavra do dono" : "descartada, nada a registrar"); continue; } let g = 0; const dele = so(t.fala), ja = new Set(le(arq(p)).filter(y => y.ev === "achado").map(y => y.id));
     for (const y of r.registros.slice(0, 5)) {
       if (so(y.frase).length < 2 || !dele.includes(so(y.frase)) || SEGREDO.test(y.o_que)) continue; const limpo = z => semValor(z, p).slice(0, 400), id = createHash("sha256").update(t.uuid + so(y.frase)).digest("hex").slice(0, 8);
-      if (!ja.has(id)) { ja.add(id); junta(p, { id, ev: "achado", o_que: limpo(y.o_que), frase: limpo(y.frase), em: t.em, sessao: e.session_id }); }
+      if (!ja.has(id)) { ja.add(id); junta(p, { id, ev: "achado", o_que: limpo(y.o_que), frase: limpo(y.frase), em: t.em, sessao: e.session_id }); g++; }
     }
+    conta(g ? "guardada" : "descartada, sem frase literal nova", g || "");
   }
   await comp; return ok;
 }
