@@ -1,6 +1,6 @@
 {
   "name": "hub-it",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Mantém um hub pessoal em dia: ao abrir a sessão mostra o que o hub espera do projeto; durante o trabalho percebe decisões e fatos ditos pelo dono do hub e cobra da sessão que registre.",
   "author": { "name": "DevOtts", "url": "https://github.com/DevOtts" }
 }
