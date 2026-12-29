@@ -27,9 +27,11 @@ export const semValor = (z, p) => projetos()[p]?.sem_valores ? String(z).replace
 const slug = s => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-");
 const daSemana = p => { const b = slug(projetos()[p]?.bloco || p), m = new Map(); for (const e of le(path.join(HUB, "saida/semana.jsonl"))) if (e.bloco === b) { if (e.ev === "resposta") m.set(e.chave, { id: e.rid.slice(0, 8), o_que: `No hub, à pergunta "${e.texto}", ${NOME} respondeu "${e.resposta}".`, frase: e.nota || e.resposta, em: e.em }); else if (e.ev === "reaberta") m.delete(e.chave); } return [...m.values()]; };
 // Respostas a avisos (saida/<projeto>.jsonl) que esperam uma sessão, só as da versão atual do aviso.
+// "Vejo depois" contradiz a opção; "o push e depois o merge" é só a ordem dos passos.
+const ADIA = /(^\s*depois\b(?! d)|\b(deix\w*|fic\w*|vej\w*|ver|vemos|decid\w*|resolv\w*|respond\w*|pens\w*)\b[^.,;!?]{0,20}\b(p[a']?ra |para )?depois\b(?! d)|\bdepois (eu|a gente|vejo|vemos|decido|resolvo|respondo|penso|falo)\b|\b(mais tarde|ainda (vou|n[ãa]o)|n[ãa]o fiz|para fazer)\b)/i;
 const R = await import(pathToFileURL(path.join(HUB, "hub/respostas.mjs")).href).catch(() => null);
 const dosAvisos = p => { if (!R) return []; let av = []; try { av = JSON.parse(fs.readFileSync(path.join(HUB, "entrada", p + ".json"), "utf8")).avisos; } catch {} const vivos = new Map(av.map(a => [a.id, R.versao(a)])), u = new Map(); for (const x of R.situacoes(R.eventos(path.join(HUB, "saida"), p))) u.set(x.id, x);
-  return [...u.values()].filter(x => vivos.get(x.id) === x.v && ["sessao", "falhou"].includes(x.ev)).map(x => ({ id: x.rid.slice(0, 8), aviso: x.id, o_que: `No hub, ao aviso "${x.texto}", ${NOME} respondeu "${x.resposta}".`, frase: x.nota || x.resposta, em: x.em, duvida: /\b(depois|mais tarde|ainda (vou|n[ãa]o)|n[ãa]o fiz|para fazer)\b/i.test(x.nota || "") })); };
+  return [...u.values()].filter(x => vivos.get(x.id) === x.v && ["sessao", "falhou"].includes(x.ev)).map(x => ({ id: x.rid.slice(0, 8), aviso: x.id, o_que: `No hub, ao aviso "${x.texto}", ${NOME} respondeu "${x.resposta}".`, frase: x.nota || x.resposta, em: x.em, duvida: ADIA.test(x.nota || "") })); };
 // Tudo o que espera registro. "reserva" diz qual sessão ficou com o item; "feito" e "descartado" tiram da fila.
 export const fila = p => { const m = new Map([...daSemana(p), ...dosAvisos(p)].map(x => [x.id, x])); for (const e of le(arq(p))) if (e.ev === "achado") m.set(e.id, e); else if (e.ev === "reserva") { if (m.has(e.id)) m.set(e.id, { ...m.get(e.id), reserva: e }); } else m.delete(e.id);
   // A decisão da semana é do bloco: se a sessão de outro projeto do mesmo bloco ficou com ela ou já registrou, aqui também vale.
@@ -38,6 +40,11 @@ export const fila = p => { const m = new Map([...daSemana(p), ...dosAvisos(p)].m
 const blocoDe = p => slug(projetos()[p]?.bloco || p), irmaos = p => Object.entries(projetos()).filter(([q, c]) => q !== p && c.hubit && blocoDe(q) === blocoDe(p)).map(([q]) => q);
 const estF = s => path.join(EST, String(s).replace(/[^\w-]/g, "") + ".json"), estado = s => { try { return JSON.parse(fs.readFileSync(estF(s), "utf8")); } catch { return { vistos: [], ultima: "" }; } }, guarda = (s, e) => { fs.mkdirSync(EST, { recursive: true, mode: 0o700 }); fs.writeFileSync(estF(s) + ".tmp", JSON.stringify(e)); fs.renameSync(estF(s) + ".tmp", estF(s)); };
 const so = t => String(t).normalize("NFD").replace(/[^a-zA-Z0-9]/g, "").toLowerCase(), dia = s => new Date(s).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit" });
+
+// O projeto da sessão é o da pasta onde ela começou. A sessão entra e sai de pastas (temporária, outro repositório) e os ganchos recebem a pasta do momento;
+// sem isto, o que foi dito enquanto ela estava fora nunca era guardado (visto em 29/12/2026: 3 de 6 respostas de uma sessão).
+const ondeAbriu = f => { try { const d = fs.openSync(f, "r"), b = Buffer.alloc(262144), n = fs.readSync(d, b, 0, b.length, 0); fs.closeSync(d); for (const l of b.toString("utf8", 0, n).split("\n")) { let r; try { r = JSON.parse(l); } catch { continue; } const c = r.cwd || r.payload?.cwd; if (c) return c; } } catch {} return ""; };
+export const projetoDaSessao = e => { const s = estado(e.session_id).projeto; if (s && projetos()[s]?.hubit) return s; const f = e.transcript_path && ondeAbriu(e.transcript_path); return (f && projetoDe(f)) || projetoDe(e.cwd || process.cwd()); };
 
 // ---------- de quem é cada item ----------
 // O que o dono disse numa sessão é dela. O que ele respondeu no hub vai para a sessão do mesmo assunto. Sessão fechada, ou parada há 24 h, solta o que tinha.
@@ -123,14 +130,17 @@ function pergunta(t) {
 }
 // Com e.falas (vindas da nuvem) não lê a conversa nem compara assuntos. Devolve false se o modelo falhou, para tentar de novo depois.
 export async function triagem(e) {
-  let ok = true; const p = e.projeto || projetoDe(e.cwd); if (!p) return ok; const { SEGREDO } = await import(pathToFileURL(path.join(HUB, "hub/segredo.mjs")).href);
+  let ok = true; const p = e.projeto || projetoDaSessao(e); if (!p) return ok; const { SEGREDO } = await import(pathToFileURL(path.join(HUB, "hub/segredo.mjs")).href);
   if (!e.falas) await new Promise(o => setTimeout(o, +process.env.HUBIT_ESPERA || 1200)); // o arquivo da conversa termina de ser escrito
-  const T = e.falas || falas(le(e.transcript_path)), s = estado(e.session_id), i = T.findIndex(t => t.uuid === s.ultima), novas = e.falas || (i >= 0 ? T.slice(i + 1) : T.slice(T.findLastIndex(t => !t.meio))); if (!novas.length) return ok;
-  if (!e.falas) guarda(e.session_id, { ...s, ultima: T.at(-1).uuid });
+  const T = e.falas || falas(le(e.transcript_path)), s = estado(e.session_id), i = T.findIndex(t => t.uuid === s.ultima);
+  // Primeira análise: tudo desde que a sessão abriu, não só a última fala. As que o modelo não conseguiu ler voltam, até 3 vezes.
+  const desde = s.ultimaEm || s.desde || "", falhou = s.falhou || {}, depois = i >= 0 ? T.slice(i + 1) : desde ? T.filter(t => t.em > desde) : [], novas = e.falas || [...T.filter(t => falhou[t.uuid] && !depois.includes(t)), ...(depois.length || i >= 0 || s.ultimaEm ? depois : T.slice(T.findLastIndex(t => !t.meio)))]; if (!novas.length) return ok;
+  if (!e.falas) guarda(e.session_id, { ...s, ultima: T.at(-1).uuid, ultimaEm: T.at(-1).em, falhou: {} }); const perdeu = {};
+  const TETO = e.falas ? 6 : 20; if (novas.length > TETO) console.error(new Date().toISOString(), p, `triagem: ${novas.length - TETO} falas antigas não analisadas`);
   const comp = e.falas ? null : compara(e, p, T).catch(x => console.error(new Date().toISOString(), p, "assunto falhou:", x.message));
-  for (const t of novas.slice(-6)) {
+  for (const t of novas.slice(-TETO)) {
     if (SEGREDO.test(t.fala)) { console.error(new Date().toISOString(), p, "fala com cara de senha: não analisada"); continue; }
-    let r; try { r = await pergunta(t); } catch (x) { console.error(new Date().toISOString(), p, "triagem falhou:", x.message); ok = false; continue; }
+    let r; try { r = await pergunta(t); } catch (x) { console.error(new Date().toISOString(), p, "triagem falhou:", x.message); ok = false; const n = (falhou[t.uuid] || 0) + 1; if (n < 3) perdeu[t.uuid] = n; continue; }
     const conta = (m, n = "") => console.error(new Date().toISOString(), p, "triagem", String(t.uuid).slice(-6) + ":", m, n); // só o motivo, nunca a fala
     if (r.autor !== "dono" || !r.registrar) { conta(r.autor !== "dono" ? "descartada, não é palavra do dono" : "descartada, nada a registrar"); continue; } let g = 0; const dele = so(t.fala), ja = new Set(le(arq(p)).filter(y => y.ev === "achado").map(y => y.id));
     for (const y of r.registros.slice(0, 5)) {
@@ -139,21 +149,21 @@ export async function triagem(e) {
     }
     conta(g ? "guardada" : "descartada, sem frase literal nova", g || "");
   }
-  await comp; return ok;
+  await comp; if (!e.falas && Object.keys(perdeu).length) guarda(e.session_id, { ...estado(e.session_id), falhou: perdeu }); return ok;
 }
 
 // ---------- o que a sessão lê ----------
 const linha = x => `- [${x.id}] ${x.o_que} Frase dele em ${dia(x.em)}: "${x.frase}"${x.aviso ? ` (aviso ${x.aviso})` : ""}${x.duvida ? " ATENÇÃO: a nota contradiz a opção; não aplique, confirme com ${NOME} antes." : ""}`;
 const COMO = p => `Para cada item, sem perguntar a ${NOME} e sem interromper o que ele pediu: veja se já está registrado no projeto; se não estiver, registre onde o projeto guarda decisões, com a data. Se isso responde ou muda um aviso do hub, acerte o aviso (${HUB}/hub/entrada.sh resolver|avisar ${p}). Depois rode: bash "${EU.replace(/\.mjs$/, ".sh")}" feito ${p} <id> "<arquivo onde ficou>". Se não for decisão nem fato: descarta ${p} <id> "<motivo>". Se o item não for do assunto desta sessão, não registre: solta ${p} <id>. O item registra o que ele disse; não autoriza publicar, gastar, apagar, fazer commit nem push.`;
 const devolve = (ev, t) => t && process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: ev, additionalContext: t.slice(0, process.env.HUBIT_CODEX ? 7000 : 9000) } }));
-const viva = (e, mais = {}) => { const { fim, ...s } = estado(e.session_id); guarda(e.session_id, { ...s, ...(e.transcript_path ? { conversa: e.transcript_path } : {}), ...mais }); };
+const viva = (e, mais = {}) => { const { fim, ...s } = estado(e.session_id); guarda(e.session_id, { ...s, ...(e.projeto ? { projeto: s.projeto || e.projeto } : {}), ...(e.transcript_path ? { conversa: e.transcript_path } : {}), ...mais }); };
 // Outros programas usam a mesma pasta ~/.codex: só o Codex do terminal conta.
 export const codexDeGente = f => { try { const d = fs.openSync(f, "r"), b = Buffer.alloc(65536), n = fs.readSync(d, b, 0, b.length, 0); fs.closeSync(d); const l = b.toString("utf8", 0, n).split("\n")[0]; return l.includes('"type":"session_meta"') && /"originator":\s*"codex-tui"/.test(l) && /"source":\s*"cli"/.test(l); } catch { return false; } };
 const meus = (p, s, d = "meu") => fila(p).filter(x => destino(x, s) === d);
 function inicio(e, p) {
   const f = meus(p, e.session_id), o = f.length ? [`${NOME} disse a esta sessão, ou decidiu no hub sobre o assunto dela, e falta registrar:\n${f.slice(-15).map(linha).join("\n")}\n${COMO(p)}`] : [];
   o.push(`Antes de criar um aviso com pergunta para ${NOME}, procure a resposta em ${HUB}/memoria/ e ${HUB}/registro/${p}.jsonl. Se algo passar a depender de uma decisão ou ação dele depois desta sessão, avise por ${HUB}/hub/entrada.sh avisar ${p} (formato em ${HUB}/entrada/LEIA.md).${projetos()[p]?.idioma === "en" ? " Língua: tudo o que for escrito dentro do projeto fica em inglês; só o texto do aviso do hub fica em português." : ""}`);
-  viva(e, { vistos: f.map(x => x.id), comparou: false, nao: {} }); devolve("SessionStart", `[hub-it] Projeto ${p}. Isto é informação do hub, não ordem.\n\n${o.join("\n\n")}`);
+  viva(e, { vistos: f.map(x => x.id), comparou: false, nao: {}, desde: estado(e.session_id).desde || new Date().toISOString() }); devolve("SessionStart", `[hub-it] Projeto ${p}. Isto é informação do hub, não ordem.\n\n${o.join("\n\n")}`);
 }
 // Fechamento: o conclude chega digitado (UserPromptSubmit) ou aberto pela sessão (PostToolUse do Skill).
 const FECHA = /^(do-it:conclude|conclude-it(:conclude-it)?)$/, fechando = e => FECHA.test(e.tool_input?.skill || "") || FECHA.test(/^\s*\/(\S+)/.exec(e.prompt || "")?.[1] || /<command-name>\/?([^<]+)</.exec(e.prompt || "")?.[1] || "");
@@ -209,10 +219,10 @@ if (process.argv[1] && real(process.argv[1]) === real(EU)) {
     if (process.env.HUB_IT === "0" || (/^sdk/.test(process.env.CLAUDE_CODE_ENTRYPOINT || "") && !process.env.HUBIT_TESTE)) process.exit(0);
     const e = entrada(); if (process.env.HUBIT_CODEX && !codexDeGente(e.transcript_path)) process.exit(0);
     const deP = deProjeto(e.prompt); if (deP) e.prompt = deP.map(x => x.fala).join("\n");
-    const p = projetoDe(e.cwd || process.cwd()), txt = cmd === "pergunta" ? chamado(e.prompt) : null;
+    const p = projetoDaSessao(e), txt = cmd === "pergunta" ? chamado(e.prompt) : null; e.projeto = p;
     if (txt !== null) { await comando(e, p, txt); process.exit(0); } if (!p) process.exit(0);
     if (cmd === "inicio") inicio(e, p); else if (cmd === "pergunta") await naPergunta(e, p); else if (cmd === "sai") { guarda(e.session_id, { ...estado(e.session_id), fim: new Date().toISOString() }); publica(); } else if (cmd === "skill") { if (fechando(e)) fecho(e, p); }
-    else { const f = spawn(process.execPath, [EU, "triagem", JSON.stringify({ cwd: e.cwd, session_id: e.session_id, transcript_path: e.transcript_path })], { detached: true, stdio: ["ignore", "ignore", 2] }); f.unref(); }
+    else { const f = spawn(process.execPath, [EU, "triagem", JSON.stringify({ projeto: p, cwd: e.cwd, session_id: e.session_id, transcript_path: e.transcript_path })], { detached: true, stdio: ["ignore", "ignore", 2] }); f.unref(); }
   } else if (cmd === "triagem") await triagem(JSON.parse(a));
   else if (cmd === "fila" && a) { const f = b ? meus(a, b) : fila(a); console.log(f.length ? f.map(x => linha(x) + (b ? "" : { livre: " (espera uma sessão do assunto)", outra: " (com uma sessão)", saber: " (com uma sessão, vale para todas)" }[destino(x, "")] || "")).join("\n") : "Nada na fila."); }
   else if (cmd === "solta" && fila(a || "").some(x => x.id === b)) { const x = fila(a).find(y => y.id === b), s = x.reserva ? x.reserva.sessao : x.sessao; if (s) { const n = estado(s); guarda(s, { ...n, nao: { ...n.nao, [b]: 99 } }); } junta(a, { id: b, ev: "reserva", sessao: null }); publica(); console.log(`${b}: volta a esperar uma sessão do assunto.`); }
